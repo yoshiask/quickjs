@@ -28,6 +28,17 @@ endif
 ifeq ($(shell uname -s),FreeBSD)
 CONFIG_FREEBSD=y
 endif
+ifeq ($(shell uname -s),Linux)
+CONFIG_LINUX=y
+endif
+
+ifdef TARGET_ANDROID
+CROSS_PREFIX=$(NDK_TOOLCHAIN)/bin/$(TARGET_ANDROID)-
+CONFIG_CLANG=y
+OBJDIR=.obj-alt/$(TARGET_ANDROID)
+CFLAGS_OPT += -fPIC
+endif
+
 # Windows cross compilation from Linux
 # May need to have libwinpthread*.dll alongside the executable
 # (On Ubuntu/Debian may be installed with mingw-w64-x86-64-dev
@@ -60,7 +71,9 @@ PREFIX?=/usr/local
 TEST262_COMMIT?=5c8206929d81b2d3d727ca6aac56c18358c8d790
 TEST262_SINCE?=2025-09-01
 
+ifndef OBJDIR
 OBJDIR=.obj
+endif
 
 ifdef CONFIG_ASAN
 OBJDIR:=$(OBJDIR)/asan
@@ -112,7 +125,10 @@ ifdef CONFIG_CLANG
   CFLAGS += -Wwrite-strings
   CFLAGS += -Wchar-subscripts -funsigned-char
   CFLAGS += -MMD -MF $(OBJDIR)/$(@F).d
-  ifdef CONFIG_DEFAULT_AR
+  ifdef TARGET_ANDROID
+	CFLAGS += -fPIC
+	AR=$(NDK_TOOLCHAIN)/bin/llvm-ar
+  else ifdef CONFIG_DEFAULT_AR
     AR=$(CROSS_PREFIX)ar
   else
     ifdef CONFIG_LTO
@@ -254,7 +270,10 @@ QJS_LIB_OBJS=$(OBJDIR)/quickjs.o $(OBJDIR)/dtoa.o $(OBJDIR)/libregexp.o $(OBJDIR
 QJS_OBJS=$(OBJDIR)/qjs.o $(OBJDIR)/repl.o $(QJS_LIB_OBJS)
 
 HOST_LIBS=-lm -ldl -lpthread
-LIBS=-lm -lpthread
+LIBS=-lm
+ifndef TARGET_ANDROID
+LIBS+= -lpthread
+endif
 ifndef CONFIG_WIN32
 LIBS+=-ldl
 endif
@@ -358,6 +377,9 @@ $(OBJDIR)/%.fuzz.o: %.c | $(OBJDIR)
 
 $(OBJDIR)/%.check.o: %.c | $(OBJDIR)
 	$(CC) $(CFLAGS) -DCONFIG_CHECK_JSVALUE -c -o $@ $<
+
+libquickjs.so: $(QJS_LIB_OBJS)
+	$(CC) -shared -o $@ $(QJS_LIB_OBJS) $(LIBS)
 
 regexp_test: libregexp.c libunicode.c cutils.c
 	$(CC) $(LDFLAGS) $(CFLAGS) -DTEST -o $@ libregexp.c libunicode.c cutils.c $(LIBS)
